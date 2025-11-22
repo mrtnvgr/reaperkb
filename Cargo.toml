@@ -1,0 +1,10 @@
+[package]
+name = "reaperkb"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+hex = "0.4.3"
+configparser = "3.1.0"
+sha1 = "0.10.6"
+url-matcher = "0.1.0"
