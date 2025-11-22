@@ -64,11 +64,12 @@ regex_struct!(
     Action {
         pub description: String,
         pub actions: Actions,
+        pub section_id: String,
 
         hash: String,
     },
-    r#"ACT 0 0 "(?<hash>[A-Za-z0-9]+)" "(?<description>[^"]+)" (?<actions>.+)"#,
-    "ACT 0 0 {hash} {description} {actions}",
+    r#"ACT 0 (?<section_id>.+) "(?<hash>[A-Za-z0-9]+)" "(?<description>[^"]+)" (?<actions>.+)"#,
+    "ACT 0 {section_id} {hash} {description} {actions}",
 );
 
 regex_struct!(
