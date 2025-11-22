@@ -1,5 +1,5 @@
 // https://mespotin.uber.space/Ultraschall/Reaper-Filetype-Descriptions.html#Reaper-kb.ini
-use configparser::ini::Ini;
+use configparser::ini::{Ini, IniDefault};
 use regex::Regex;
 use std::borrow::ToOwned;
 use std::fmt::Display;
@@ -67,7 +67,7 @@ regex_struct!(
 
         hash: String,
     },
-    r#"ACT 0 0 "(?<hash>[A-Za-z0-9]+)" "(?<desc>[^"]*)" (?<actions>.+)"#,
+    r#"ACT 0 0 "(?<hash>[A-Za-z0-9]+)" "(?<description>[^"]+)" (?<actions>.+)"#,
     "ACT 0 0 {hash} {description} {actions}",
 );
 
@@ -75,11 +75,12 @@ regex_struct!(
     Script {
         pub description: String,
         pub path: PathBuf,
+        pub section_id: String,
 
         hash: String,
     },
-    r#"SCR 4 0 RS(?<hash>[A-Za-z0-9]+) "(?<description>[^"]*)" (?<path>.+)"#,
-    r#"SCR 4 0 RS{hash} "{description}" {path:?}"#,
+    r#"SCR 4 (?<section_id>.+) RS(?<hash>.+) "(?<description>[^"]+)" (?<path>.+)"#,
+    r#"SCR 4 {section_id} RS{hash} "{description}" {path:?}"#,
 );
 
 regex_struct!(
@@ -99,7 +100,12 @@ pub struct ReaperKB {
 
 impl ReaperKB {
     pub fn load(path: &Path) -> Option<Self> {
-        let mut ini = Ini::new();
+        let mut parser_options = IniDefault::default();
+        parser_options.case_sensitive = true;
+        parser_options.delimiters = vec!['='];
+
+        let mut ini = Ini::new_from_defaults(parser_options);
+
         ini.load(path).ok()?;
 
         let map = ini.get_map()?;
@@ -113,8 +119,6 @@ impl ReaperKB {
             if line.is_empty() {
                 continue;
             }
-
-            eprintln!("{line}");
 
             match &line[0..3] {
                 "ACT" => actions.push(line),
@@ -148,6 +152,6 @@ impl ReaperKB {
             keybinds: keybinds?,
         })
     }
-
-    // TODO: impl Display
 }
+
+// TODO: impl Display for ReaperKB

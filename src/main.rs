@@ -1,5 +1,5 @@
 use reaperkb::ReaperKB;
-use std::{fs, path::PathBuf};
+use std::path::PathBuf;
 
 fn main() {
     let path = PathBuf::from("/home/user/.config/REAPER/reaper-kb.ini");
