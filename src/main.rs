@@ -1,9 +1,13 @@
 use reaperkb::ReaperKB;
-use std::fs;
+use std::{fs, path::PathBuf};
 
 fn main() {
-    let text = fs::read_to_string("/home/user/.config/REAPER/reaper-kb.ini").unwrap();
-    let file = ReaperKB::load(&text).unwrap();
+    let path = PathBuf::from("/home/user/.config/REAPER/reaper-kb.ini");
+    let file = ReaperKB::load(&path).unwrap();
+
+    for action in file.actions {
+        println!("{}", action.description);
+    }
 }
 
 // # scripts:

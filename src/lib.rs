@@ -1,139 +1,95 @@
 // https://mespotin.uber.space/Ultraschall/Reaper-Filetype-Descriptions.html#Reaper-kb.ini
-
 use configparser::ini::Ini;
-use sha1::{Digest, Sha1};
-use std::{
-    path::{Path, PathBuf},
-    string::String,
-};
-use url_matcher::matcher;
+use regex::Regex;
+use std::borrow::ToOwned;
+use std::fmt::Display;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::LazyLock;
 
-pub type Link = String;
-
-pub struct Script {
-    pub description: String,
-    pub path: PathBuf,
-
-    hash: String,
+pub struct Actions {
+    raw: Vec<String>,
 }
 
-impl Script {
-    pub fn new(description: String, path: PathBuf) -> Self {
-        let name = path.file_stem().unwrap().to_string_lossy().to_string();
-        let hash = hex::encode(Sha1::digest(&name));
+impl FromStr for Actions {
+    type Err = ();
 
-        Self {
-            description,
-            path,
-            hash,
-        }
-    }
-
-    pub fn from_entry(entry: &str) -> Option<Self> {
-        const SCHEMA: &str = "SCR 4 0 RS:hash \":description\" :path";
-
-        let data = matcher(SCHEMA, entry).ok()?;
-
-        let description = (*data.get("description")?).to_owned();
-        let hash = (*data.get("hash")?).to_owned();
-        let path = (*data.get("path")?).to_owned();
-
-        Some(Self {
-            description,
-            path: path.into(),
-            hash,
-        })
-    }
-
-    pub fn to_entry(self) -> String {
-        let hash = self.hash;
-        let description = self.description;
-        let path = self.path.display();
-
-        format!("SCR 4 0 RS{hash} \"{description}\" {path}")
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let raw = s.split(' ').map(ToOwned::to_owned).collect();
+        Ok(Self { raw })
     }
 }
 
-pub struct Action {
-    pub description: String,
-    pub actions: Vec<Link>,
-
-    hash: String,
-}
-
-impl Action {
-    pub fn new(description: String, actions: Vec<Link>) -> Self {
-        let hash = hex::encode(Sha1::digest(&description));
-
-        Self {
-            description,
-            actions,
-            hash,
-        }
-    }
-
-    pub fn from_entry(entry: &str) -> Option<Self> {
-        const SCHEMA: &str = "ACT 0 0 \":hash\" \":description\" :actions";
-
-        let data = matcher(SCHEMA, entry).ok()?;
-
-        let description = (*data.get("description")?).to_owned();
-        let hash = (*data.get("hash")?).to_owned();
-
-        let actions: Vec<Link> = (*data.get("actions")?)
-            .split(' ')
-            .map(str::to_owned)
-            .collect();
-
-        Some(Self {
-            description,
-            actions,
-            hash,
-        })
-    }
-
-    pub fn to_entry(self) -> String {
-        let hash = self.hash;
-        let description = self.description;
-
-        let actions: Vec<String> = self
-            .actions
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect();
-
-        let actions = actions.join(" ");
-
-        format!("ACT 0 0 \"{hash}\" \"{description}\" {actions}")
+impl Display for Actions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.raw.join(" "))
     }
 }
 
-pub struct Keybind {
-    pub key: String,
-    pub action: String,
-}
-
-impl Keybind {
-    pub fn from_entry(entry: &str) -> Option<Self> {
-        let parts: Vec<&str> = entry.split(' ').collect();
-
-        if *(parts.first()?) != "KEY" {
-            return None;
+macro_rules! regex_struct {
+    (
+        $name:ident { $($vis:vis $field:ident : $type:ty),* $(,)? },
+        $regex:expr,
+        $entry:expr $(,)?
+    ) => {
+        pub struct $name {
+            $($vis $field: $type),*
         }
 
-        let key = parts.get(1..2)?.join(" ");
-        let action = parts.get(2..)?.join(" ");
+        impl $name {
+            pub fn from_entry(entry: &str) -> Option<Self> {
+                static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new($regex).unwrap());
 
-        Some(Self { key, action })
-    }
+                let captures = RE.captures(entry)?;
 
-    pub fn to_entry(self) -> String {
-        let key = self.key;
-        let action = self.action;
+                $(
+                    let $field = captures.name(stringify!($field))?.as_str().parse().ok()?;
+                )*
 
-        format!("KEY {key} {action}")
-    }
+                Some(Self { $($field),* })
+            }
+
+            pub fn into_entry(self) -> String {
+                $(
+                    let $field = self.$field;
+                )*
+
+                format!($entry)
+            }
+        }
+    };
 }
+
+regex_struct!(
+    Action {
+        pub description: String,
+        pub actions: Actions,
+
+        hash: String,
+    },
+    r#"ACT 0 0 "(?<hash>[A-Za-z0-9]+)" "(?<desc>[^"]*)" (?<actions>.+)"#,
+    "ACT 0 0 {hash} {description} {actions}",
+);
+
+regex_struct!(
+    Script {
+        pub description: String,
+        pub path: PathBuf,
+
+        hash: String,
+    },
+    r#"SCR 4 0 RS(?<hash>[A-Za-z0-9]+) "(?<description>[^"]*)" (?<path>.+)"#,
+    r#"SCR 4 0 RS{hash} "{description}" {path:?}"#,
+);
+
+regex_struct!(
+    Keybind {
+        pub key: String,
+        pub action: String,
+    },
+    "KEY (?<key>.+ .+) (?<action>.+)",
+    "KEY {key} {action}",
+);
 
 pub struct ReaperKB {
     pub actions: Vec<Action>,
@@ -147,7 +103,7 @@ impl ReaperKB {
         ini.load(path).ok()?;
 
         let map = ini.get_map()?;
-        let content: Vec<String> = map.get("DEFAULT")?.clone().into_keys().collect();
+        let content: Vec<String> = map.get("default")?.clone().into_keys().collect();
 
         let mut actions = vec![];
         let mut scripts = vec![];
