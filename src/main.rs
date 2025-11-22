@@ -3,11 +3,15 @@ use std::path::PathBuf;
 
 fn main() {
     let path = PathBuf::from("/home/user/.config/REAPER/reaper-kb.ini");
+
     let file = ReaperKB::load(&path).unwrap();
 
-    for action in file.actions {
-        println!("{}", action.description);
-    }
+    // for action in file.actions {
+    //     println!("{}", action.description);
+    // }
+
+    let output = file.into_text();
+    println!("{output}");
 }
 
 // # scripts:

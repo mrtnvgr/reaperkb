@@ -2,27 +2,25 @@
 use configparser::ini::{Ini, IniDefault};
 use regex::Regex;
 use std::borrow::ToOwned;
-use std::fmt::Display;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-pub struct Actions {
-    raw: Vec<String>,
-}
+pub struct Actions(pub Vec<String>);
 
 impl FromStr for Actions {
     type Err = ();
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let raw = s.split(' ').map(ToOwned::to_owned).collect();
-        Ok(Self { raw })
+        Ok(Self(raw))
     }
 }
 
-impl Display for Actions {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.raw.join(" "))
+impl fmt::Display for Actions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0.join(" "))
     }
 }
 
@@ -54,7 +52,7 @@ macro_rules! regex_struct {
                     let $field = self.$field;
                 )*
 
-                format!($entry)
+                $entry
             }
         }
     };
@@ -69,7 +67,7 @@ regex_struct!(
         hash: String,
     },
     r#"ACT 0 (?<section_id>.+) "(?<hash>[A-Za-z0-9]+)" "(?<description>[^"]+)" (?<actions>.+)"#,
-    "ACT 0 {section_id} {hash} {description} {actions}",
+    format!(r#"ACT 0 {section_id} "{hash}" "{description}" {actions}"#),
 );
 
 regex_struct!(
@@ -81,7 +79,7 @@ regex_struct!(
         hash: String,
     },
     r#"SCR 4 (?<section_id>.+) RS(?<hash>.+) "(?<description>[^"]+)" (?<path>.+)"#,
-    r#"SCR 4 {section_id} RS{hash} "{description}" {path:?}"#,
+    format!(r#"SCR 4 {section_id} RS{hash} "{description}" {}"#, path.to_string_lossy()),
 );
 
 regex_struct!(
@@ -90,7 +88,7 @@ regex_struct!(
         pub action: String,
     },
     "KEY (?<key>.+ .+) (?<action>.+)",
-    "KEY {key} {action}",
+    format!("KEY {key} {action}"),
 );
 
 pub struct ReaperKB {
@@ -153,6 +151,21 @@ impl ReaperKB {
             keybinds: keybinds?,
         })
     }
-}
 
-// TODO: impl Display for ReaperKB
+    pub fn into_text(self) -> String {
+        let mut lines = vec![];
+
+        macro_rules! add {
+            ($field:ident) => {
+                let $field: Vec<String> = self.$field.into_iter().map(|x| x.into_entry()).collect();
+                lines.extend_from_slice(&$field);
+            };
+        }
+
+        add!(actions);
+        add!(scripts);
+        add!(keybinds);
+
+        lines.join("\n")
+    }
+}
