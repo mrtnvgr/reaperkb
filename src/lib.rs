@@ -35,10 +35,10 @@ macro_rules! regex_struct {
         }
 
         impl $name {
-            pub fn from_entry(entry: &str) -> Option<Self> {
+            pub fn from_entry<T: AsRef<str>>(entry: T) -> Option<Self> {
                 static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new($regex).unwrap());
 
-                let captures = RE.captures(entry)?;
+                let captures = RE.captures(entry.as_ref())?;
 
                 $(
                     let $field = captures.name(stringify!($field))?.as_str().parse().ok()?;
@@ -127,23 +127,15 @@ impl ReaperKB {
             }
         }
 
-        let actions: Option<Vec<Action>> = actions
-            .iter()
-            .map(String::as_str)
-            .map(Action::from_entry)
-            .collect();
+        macro_rules! to_entries {
+            ($type:ty, $field:ident) => {
+                let $field: Option<Vec<$type>> = $field.iter().map(<$type>::from_entry).collect();
+            };
+        }
 
-        let scripts: Option<Vec<Script>> = scripts
-            .iter()
-            .map(String::as_str)
-            .map(Script::from_entry)
-            .collect();
-
-        let keybinds: Option<Vec<Keybind>> = keybinds
-            .iter()
-            .map(String::as_str)
-            .map(Keybind::from_entry)
-            .collect();
+        to_entries!(Action, actions);
+        to_entries!(Script, scripts);
+        to_entries!(Keybind, keybinds);
 
         Some(Self {
             actions: actions?,
