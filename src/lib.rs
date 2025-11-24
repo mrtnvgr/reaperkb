@@ -2,11 +2,13 @@
 use configparser::ini::{Ini, IniDefault};
 use regex::Regex;
 use std::borrow::ToOwned;
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::LazyLock;
 
+#[derive(PartialEq, Eq)]
 pub struct Actions(pub Vec<String>);
 
 impl FromStr for Actions {
@@ -30,6 +32,7 @@ macro_rules! regex_struct {
         $regex:expr,
         $entry:expr $(,)?
     ) => {
+        #[derive(PartialEq, Eq)]
         pub struct $name {
             $($vis $field: $type),*
         }
@@ -92,9 +95,9 @@ regex_struct!(
 );
 
 pub struct ReaperKB {
-    pub actions: Vec<Action>,
-    pub scripts: Vec<Script>,
-    pub keybinds: Vec<Keybind>,
+    pub actions: HashMap<Actions, Action>,
+    pub scripts: HashMap<PathBuf, Script>,
+    pub keybinds: HashMap<String, Keybind>,
 }
 
 impl ReaperKB {
@@ -110,9 +113,9 @@ impl ReaperKB {
         let map = ini.get_map()?;
         let content: Vec<String> = map.get("default")?.clone().into_keys().collect();
 
-        let mut actions = vec![];
-        let mut scripts = vec![];
-        let mut keybinds = vec![];
+        let mut action_list = vec![];
+        let mut script_list = vec![];
+        let mut keybind_list = vec![];
 
         for line in content {
             if line.is_empty() {
@@ -120,27 +123,34 @@ impl ReaperKB {
             }
 
             match &line[0..3] {
-                "ACT" => actions.push(line),
-                "SCR" => scripts.push(line),
-                "KEY" => keybinds.push(line),
+                "ACT" => action_list.push(line),
+                "SCR" => script_list.push(line),
+                "KEY" => keybind_list.push(line),
                 _ => return None,
             }
         }
 
-        macro_rules! to_entries {
-            ($type:ty, $field:ident) => {
-                let $field: Option<Vec<$type>> = $field.iter().map(<$type>::from_entry).collect();
+        macro_rules! to_map {
+            ($type:ty, $list:ident, $field:ident, $key:ident) => {
+                let mut $field = HashMap::new();
+                for x in $list {
+                    let Some(x) = <$type>::from_entry(&x) else {
+                        panic!("Failed to parse: {x}");
+                    };
+
+                    $field.insert(x.$key.clone(), x);
+                }
             };
         }
 
-        to_entries!(Action, actions);
-        to_entries!(Script, scripts);
-        to_entries!(Keybind, keybinds);
+        to_map!(Action, action_list, actions, hash);
+        to_map!(Script, script_list, scripts, path);
+        to_map!(Keybind, keybind_list, keybinds, key);
 
         Some(Self {
-            actions: actions?,
-            scripts: scripts?,
-            keybinds: keybinds?,
+            actions,
+            scripts,
+            keybinds,
         })
     }
 
@@ -149,7 +159,9 @@ impl ReaperKB {
 
         macro_rules! add {
             ($field:ident) => {
-                let $field: Vec<String> = self.$field.into_iter().map(|x| x.into_entry()).collect();
+                let $field: Vec<String> =
+                    self.$field.into_values().map(|x| x.into_entry()).collect();
+
                 lines.extend_from_slice(&$field);
             };
         }
